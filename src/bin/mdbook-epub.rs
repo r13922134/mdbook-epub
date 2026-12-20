@@ -5,7 +5,7 @@ use std::process;
 use ::serde_json;
 use clap::Parser;
 use mdbook_driver::MDBook;
-use mdbook_renderer::RenderContext;
+use mdbook_renderer::{RenderContext, Renderer};
 
 use ::mdbook_epub;
 use mdbook_epub::errors::Error;
@@ -29,9 +29,7 @@ fn main() {
 
 fn run(args: &Args) -> Result<(), Error> {
     debug!("run EPUB book build...");
-    // get a `RenderContext`, either from stdin (because it's used as a plugin)
-    // or by instrumenting MDBook directly
-    let ctx: RenderContext = if args.standalone {
+    let destination = if args.standalone {
         println!("Running mdbook-epub '{}' as standalone app...", VERSION);
         let error = format!(
             "book.toml root file is not found by a path {:?}",
@@ -44,22 +42,39 @@ fn run(args: &Args) -> Result<(), Error> {
             destination.display()
         );
         debug!("EPUB book config is : {:?}", md.config);
-        RenderContext::new(md.root, md.book, md.config, destination)
+        if args.preprocess {
+            md.execute_build_process(&EpubRenderer)?;
+        } else {
+            let ctx = RenderContext::new(md.root, md.book, md.config, destination.clone());
+            mdbook_epub::generate(&ctx)?;
+        }
+        destination
     } else {
         println!(
             "Running mdbook-epub '{}' as plugin waiting on the STDIN input. If you wanted to process the files in the current folder, use the -s flag from documentation, See: mdbook-epub --help",
             VERSION
         );
-        serde_json::from_reader(io::stdin()).map_err(|_| Error::RenderContext)?
+        let ctx: RenderContext =
+            serde_json::from_reader(io::stdin()).map_err(|_| Error::RenderContext)?;
+        mdbook_epub::generate(&ctx)?;
+        ctx.destination
     };
-    debug!("calling the main code for epub creation");
-    mdbook_epub::generate(&ctx)?;
-    println!(
-        "Book is READY in directory: '{}'",
-        ctx.destination.display()
-    );
+    println!("Book is READY in directory: '{}'", destination.display());
 
     Ok(())
+}
+
+struct EpubRenderer;
+
+impl Renderer for EpubRenderer {
+    fn name(&self) -> &str {
+        "epub"
+    }
+
+    fn render(&self, ctx: &RenderContext) -> mdbook_core::errors::Result<()> {
+        mdbook_epub::generate(ctx)?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Parser)]
@@ -75,6 +90,13 @@ struct Args {
         help = "Run standalone (i.e. not as a mdbook plugin)"
     )]
     standalone: bool,
+
+    #[arg(
+        long,
+        requires = "standalone",
+        help = "Run mdBook preprocessors before rendering (trusted books only)"
+    )]
+    preprocess: bool,
 
     #[arg(
         help = "Root folder the book to render from",
@@ -95,6 +117,11 @@ mod tests {
         let args = Args::try_parse_from(["test", "--standalone"]).unwrap();
         debug_assert!(args.standalone);
         debug_assert_eq!(args.root, PathBuf::from("."));
+    }
+
+    #[test]
+    fn test_preprocess_requires_standalone() {
+        assert!(Args::try_parse_from(["test", "--preprocess"]).is_err());
     }
 
     #[test]

@@ -51,6 +51,14 @@ $ mdbook-epub -s ./path/to/book/dir
 $ mdbook-epub --standalone ./path/to/book/dir
 ```
 
+Standalone mode skips preprocessors by default. Use
+`mdbook-epub --standalone --preprocess ./path/to/book/dir` to run the mdBook
+preprocessors configured for the `epub` renderer before exporting. For example,
+an EPUB-compatible math preprocessor can turn equations into XHTML before
+they reach the renderer. This does not enable the HTML renderer's
+`mathjax-support` option. Only use `--preprocess` with books you trust:
+preprocessors can run commands specified in `book.toml`.
+
 ## Configuration
 
 Configuration is fairly bare bones at the moment.
